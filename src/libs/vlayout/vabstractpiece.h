@@ -244,10 +244,10 @@ private:
     static QVector<QPointF> AngleByIntersection(const QPointF &p1, const QPointF &p2, const QPointF &p3,
                                                 const QPointF &sp1, const QPointF &sp2, const QPointF &sp3,
                                                 qreal width);
-    static QVector<QPointF> AngleByFirstSymmetry(const QPointF &p1, const QPointF &p2,
+    static QVector<QPointF> AngleByFirstSymmetry(const QPointF &p1, const QPointF &p2, const QPointF &p3,
                                                  const QPointF &sp1, const QPointF &sp2, const QPointF &sp3,
                                                  qreal width);
-    static QVector<QPointF> AngleBySecondSymmetry(const QPointF &p2, const QPointF &p3,
+    static QVector<QPointF> AngleBySecondSymmetry(const QPointF &p1, const QPointF &p2, const QPointF &p3,
                                                   const QPointF &sp1, const QPointF &sp2, const QPointF &sp3,
                                                   qreal width);
     static QVector<QPointF> AngleByFirstRightAngle(const QPointF &p1, const QPointF &p2,
