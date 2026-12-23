@@ -1043,6 +1043,14 @@ QVector<QLineF> VPiece::createSeamAllowanceNotch(const QVector<VPieceNode> &path
         QVector<QPointF> seamPoints;
         pathPoints.isEmpty() ? seamPoints = seamAllowancePoints(data) : seamPoints = pathPoints;
 
+        // Without the second notch only the notch on the narrower allowance stays: where a hem turns up, the one on
+        // the seam's cut line level with the fold.
+        const qreal width = ToPixel(GetSAWidth(), *data->GetPatternUnit());
+        const qreal widthBefore = notchSAPoint.GetSABefore(width);
+        const qreal widthAfter = notchSAPoint.GetSAAfter(width);
+        const bool both = node.showSeamlineNotch() || qAbs(widthBefore - widthAfter) < VGObject::accuracyPointOnLine;
+
+        if (both || widthAfter < widthBefore)
         {
             // After notch
             QLineF line(notchSAPoint, previousSAPoint);
@@ -1060,7 +1068,7 @@ QVector<QLineF> VPiece::createSeamAllowanceNotch(const QVector<VPieceNode> &path
             }
         }
 
-
+        if (both || widthBefore < widthAfter)
         {
             // Before notch
             QLineF line(notchSAPoint, nextSAPoint);
