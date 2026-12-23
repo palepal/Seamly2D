@@ -528,11 +528,11 @@ QT_WARNING_DISABLE_GCC("-Wswitch-default")
                         return AngleByIntersection(p1Line1, p2Line1, p1Line2, bigLine1.p1(), CrosPoint, bigLine2.p2(),
                                                    localWidth);
                     case PieceNodeAngle::ByFirstEdgeSymmetry:
-                        return AngleByFirstSymmetry(p1Line1, p2Line1, bigLine1.p1(), CrosPoint, bigLine2.p2(),
-                                                    localWidth);
+                        return AngleByFirstSymmetry(p1Line1, p2Line1, p1Line2, bigLine1.p1(), CrosPoint,
+                                                    bigLine2.p2(), localWidth);
                     case PieceNodeAngle::BySecondEdgeSymmetry:
-                        return AngleBySecondSymmetry(p2Line1, p1Line2, bigLine1.p1(), CrosPoint,bigLine2.p2(),
-                                                     localWidth);
+                        return AngleBySecondSymmetry(p1Line1, p2Line1, p1Line2, bigLine1.p1(), CrosPoint,
+                                                     bigLine2.p2(), localWidth);
                     case PieceNodeAngle::ByFirstEdgeRightAngle:
                         return AngleByFirstRightAngle(p1Line1, p2Line1, bigLine1.p1(), CrosPoint, bigLine2.p2(),
                                                       localWidth);
@@ -686,86 +686,88 @@ QVector<QPointF> VAbstractPiece::AngleByIntersection(const QPointF &p1, const QP
     return points;
 }
 
+namespace
+{
 //---------------------------------------------------------------------------------------------------------------------
-QVector<QPointF> VAbstractPiece::AngleByFirstSymmetry(const QPointF &p1, const QPointF &p2,
+/// @brief hemFoldCorner finds the cut line of a corner where a hem folds up along its seam line onto a seam.
+/// @param p2 the corner on the seam line.
+/// @param fold a line from p2 along the hem's seam line, the fold.
+/// @param seamCut the seam's cut line.
+/// @param hemCut the hem's cut line.
+/// @param maxLength the farthest a corner point may lie from p2.
+/// @param bend set to the point on the seam's cut line level with the fold.
+/// @param foot set to where the seam's cut line, mirrored in the fold, meets the hem's cut line.
+/// @return true if both points exist and lie within maxLength of p2.
+bool hemFoldCorner(const QPointF &p2, const QLineF &fold, const QLineF &seamCut, const QLineF &hemCut,
+                   qreal maxLength, QPointF &bend, QPointF &foot)
+{
+    if (fold.intersects(seamCut, &bend) == QLineF::NoIntersection)
+    {
+        return false;
+    }
+
+    const QPointF far = QLineF(bend, seamCut.p1()).length() > QLineF(bend, seamCut.p2()).length()
+                      ? seamCut.p1() : seamCut.p2();
+    const QLineF mirrored(bend, VPointF::FlipPF(fold, far));
+    if (mirrored.intersects(hemCut, &foot) == QLineF::NoIntersection)
+    {
+        return false;
+    }
+
+    return QLineF(p2, bend).length() <= maxLength && QLineF(p2, foot).length() <= maxLength;
+}
+} // namespace
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief AngleByFirstSymmetry cuts a corner where the second edge is a hem that folds up along its seam line onto
+/// the first edge: the cut line bends level with the fold, and the hem's side is the first edge's cut line mirrored
+/// in the fold, so the folded hem lies on it.
+/// @param p1 previous point of the first edge.
+/// @param p2 the corner.
+/// @param p3 next point of the second edge.
+/// @param sp1 start of the first edge's cut line.
+/// @param sp2 where the two cut lines cross.
+/// @param sp3 end of the second edge's cut line.
+/// @param width the larger seam allowance at the corner.
+/// @return the cut line points at the corner.
+QVector<QPointF> VAbstractPiece::AngleByFirstSymmetry(const QPointF &p1, const QPointF &p2, const QPointF &p3,
                                                       const QPointF &sp1, const QPointF &sp2, const QPointF &sp3,
                                                       qreal width)
 {
-    QVector<QPointF> points;
-
-    QLineF sEdge2(sp2, sp3);
-    QPointF fp1 = VPointF::FlipPF(sEdge2, p1);
-    QPointF fp2 = VPointF::FlipPF(sEdge2, p2);
-    QLineF fEdge(fp1, fp2);
-
-    QPointF px;
-    QLineF sEdge1(sp1, sp2);
-    QLineF::IntersectType type = fEdge.intersects(sEdge1, &px);
-    if (type == QLineF::NoIntersection)
+    Q_UNUSED(p1)
+    QPointF bend;
+    QPointF foot;
+    if (!hemFoldCorner(p2, QLineF(p2, p3), QLineF(sp1, sp2), QLineF(sp2, sp3), width*maxL, bend, foot))
     {
         return AngleByLength(p2, sp1, sp2, sp3, width);
     }
-
-    if (QLineF(p2, px).length() > width*maxL)
-    {
-        return AngleByLength(p2, sp1, sp2, sp3, width);
-    }
-    points.append(px);
-
-    type = fEdge.intersects(sEdge2, &px);
-    if (type == QLineF::NoIntersection)
-    {
-        return AngleByLength(p2, sp1, sp2, sp3, width);
-    }
-
-    if (QLineF(p2, px).length() > width*maxL)
-    {
-        return AngleByLength(p2, sp1, sp2, sp3, width);
-    }
-    points.append(px);
-
-    return points;
+    return QVector<QPointF>{bend, foot};
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-QVector<QPointF> VAbstractPiece::AngleBySecondSymmetry(const QPointF &p2, const QPointF &p3,
+/// @brief AngleBySecondSymmetry cuts a corner where the first edge is a hem that folds up along its seam line onto
+/// the second edge: the cut line bends level with the fold, and the hem's side is the second edge's cut line
+/// mirrored in the fold, so the folded hem lies on it.
+/// @param p1 previous point of the first edge.
+/// @param p2 the corner.
+/// @param p3 next point of the second edge.
+/// @param sp1 start of the first edge's cut line.
+/// @param sp2 where the two cut lines cross.
+/// @param sp3 end of the second edge's cut line.
+/// @param width the larger seam allowance at the corner.
+/// @return the cut line points at the corner.
+QVector<QPointF> VAbstractPiece::AngleBySecondSymmetry(const QPointF &p1, const QPointF &p2, const QPointF &p3,
                                                        const QPointF &sp1, const QPointF &sp2, const QPointF &sp3,
                                                        qreal width)
 {
-    QVector<QPointF> points;
-
-    QLineF sEdge1(sp1, sp2);
-    QPointF fp2 = VPointF::FlipPF(sEdge1, p2);
-    QPointF fp3 = VPointF::FlipPF(sEdge1, p3);
-    QLineF fEdge(fp2, fp3);
-
-    QPointF px;
-    QLineF::IntersectType type = fEdge.intersects(sEdge1, &px);
-    if (type == QLineF::NoIntersection)
+    Q_UNUSED(p3)
+    QPointF bend;
+    QPointF foot;
+    if (!hemFoldCorner(p2, QLineF(p2, p1), QLineF(sp2, sp3), QLineF(sp1, sp2), width*maxL, bend, foot))
     {
         return AngleByLength(p2, sp1, sp2, sp3, width);
     }
-
-    if (QLineF(p2, px).length() > width*maxL)
-    {
-        return AngleByLength(p2, sp1, sp2, sp3, width);
-    }
-    points.append(px);
-
-    QLineF sEdge2(sp2, sp3);
-    type = fEdge.intersects(sEdge2, &px);
-    if (type == QLineF::NoIntersection)
-    {
-        return AngleByLength(p2, sp1, sp2, sp3, width);
-    }
-
-    if (QLineF(p2, px).length() > width*maxL)
-    {
-        return AngleByLength(p2, sp1, sp2, sp3, width);
-    }
-    points.append(px);
-
-    return points;
+    return QVector<QPointF>{foot, bend};
 }
 
 //---------------------------------------------------------------------------------------------------------------------
