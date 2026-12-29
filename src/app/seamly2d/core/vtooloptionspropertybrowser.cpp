@@ -3061,8 +3061,11 @@ void VToolOptionsPropertyBrowser::showOptionsToolCurveIntersectAxis(QGraphicsIte
 
     addObjectProperty(tool, tool->CurveName(), tr("Curve:"), AttrCurve, GOType::AllCurves);
 
-    addPropertyLabel(tr("Geometry"), AttrName);
-    addPropertyFormula(tr("Angle:"), tool->GetFormulaAngle(), AttrAngle);
+    if (not tool->isPerpendicular())
+    {
+        addPropertyLabel(tr("Geometry"), AttrName);
+        addPropertyFormula(tr("Angle:"), tool->GetFormulaAngle(), AttrAngle);
+    }
 
     addPropertyLabel(tr("Attributes"), AttrName);
     addPropertyLineColor(tool, tr("Color:"), AttrLineColor);
@@ -4131,9 +4134,12 @@ void VToolOptionsPropertyBrowser::updateOptionsToolCurveIntersectAxis()
         idToProperty[AttrCurve]->setValue(index);
     }
 
-    QVariant valueAngle;
-    valueAngle.setValue(tool->GetFormulaAngle());
-    idToProperty[AttrAngle]->setValue(valueAngle);
+    if (idToProperty.contains(AttrAngle))
+    {
+        QVariant valueAngle;
+        valueAngle.setValue(tool->GetFormulaAngle());
+        idToProperty[AttrAngle]->setValue(valueAngle);
+    }
 }
 
 //---------------------------------------------------------------------------------------------------------------------

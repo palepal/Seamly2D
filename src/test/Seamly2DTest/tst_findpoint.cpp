@@ -55,8 +55,12 @@
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoollineintersectaxis.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtooltriangle.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolshoulderpoint.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolcurveintersectaxis.h"
+#include "../vgeometry/vcubicbezierpath.h"
+#include "../vgeometry/vspline.h"
 
 #include <QtTest>
+#include <cmath>
 
 //---------------------------------------------------------------------------------------------------------------------
 TST_FindPoint::TST_FindPoint(QObject *parent) :
@@ -329,4 +333,99 @@ void TST_FindPoint::TestShoulderPoint()
     QPointF resultPoint = VToolShoulderPoint::FindPoint(p1, p2, pShoulder, length);
 
     QCOMPARE(point, resultPoint);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_FindPoint::TestCurvePerpendicular_data()
+{
+    QTest::addColumn<QVector<QPointF>>("controls");
+    QTest::addColumn<QPointF>("point");
+    QTest::addColumn<bool>("found");
+    QTest::addColumn<QPointF>("foot");
+
+    // A quarter circle as one cubic, symmetric about y = x: the foot from a point on that line is the curve's middle.
+    const qreal k = 100 * 0.5522847498;
+    const qreal mid = 0.125 * 100 + 0.375 * 100 + 0.375 * k;
+    QTest::newRow("Quarter circle, symmetric")
+        << QVector<QPointF>{QPointF(100, 0), QPointF(100, k), QPointF(k, 100), QPointF(0, 100)}
+        << QPointF(200, 200) << true << QPointF(mid, mid);
+
+    // A U: three feet from a point just above its bottom, the bottom is the nearest.
+    QTest::newRow("U, nearest of three")
+        << QVector<QPointF>{QPointF(0, 100), QPointF(0, -100), QPointF(300, -100), QPointF(300, 100)}
+        << QPointF(150, -20) << true << QPointF(150, -50);
+
+    // An uneven curve: the foot is checked by being the nearest point of the curve.
+    QTest::newRow("Uneven curve")
+        << QVector<QPointF>{QPointF(0, 0), QPointF(40, 120), QPointF(260, 30), QPointF(300, 200)}
+        << QPointF(90, 160) << true << QPointF();
+
+    // Two cubics: the foot is on the second.
+    QTest::newRow("Path, second segment")
+        << QVector<QPointF>{QPointF(0, 0), QPointF(50, 60), QPointF(100, 60), QPointF(150, 0),
+                            QPointF(200, -60), QPointF(250, -60), QPointF(300, 0)}
+        << QPointF(220, 20) << true << QPointF();
+
+    // Past the end of a straight curve nothing meets it square.
+    QTest::newRow("Past the end")
+        << QVector<QPointF>{QPointF(0, 0), QPointF(100, 0), QPointF(200, 0), QPointF(300, 0)}
+        << QPointF(400, 50) << false << QPointF();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_FindPoint::TestCurvePerpendicular()
+{
+    QFETCH(QVector<QPointF>, controls);
+    QFETCH(QPointF, point);
+    QFETCH(bool, found);
+    QFETCH(QPointF, foot);
+
+    QSharedPointer<VAbstractCurve> curve;
+    if (controls.size() == 4)
+    {
+        curve = QSharedPointer<VAbstractCurve>(new VSpline(VPointF(controls.at(0)), controls.at(1), controls.at(2),
+                                                           VPointF(controls.at(3))));
+    }
+    else
+    {
+        QVector<VPointF> points;
+        for (const QPointF &control : controls)
+        {
+            points.append(VPointF(control));
+        }
+        curve = QSharedPointer<VAbstractCurve>(new VCubicBezierPath(points));
+    }
+
+    QPointF result;
+    QCOMPARE(VToolCurveIntersectAxis::findFoot(point, curve, &result), found);
+    if (not found)
+    {
+        return;
+    }
+
+    if (not foot.isNull())
+    {
+        QVERIFY2(QLineF(result, foot).length() < 1e-6,
+                 qPrintable(QString("foot (%1, %2), expected (%3, %4)")
+                            .arg(result.x(), 0, 'f', 6).arg(result.y(), 0, 'f', 6)
+                            .arg(foot.x(), 0, 'f', 6).arg(foot.y(), 0, 'f', 6)));
+    }
+
+    // On the curve, and no point of the curve's own polyline is nearer: the nearest point is the foot.
+    QVERIFY(curve->isPointOnCurve(result));
+    const qreal distance = QLineF(point, result).length();
+    for (const QPointF &vertex : curve->getPoints())
+    {
+        QVERIFY2(QLineF(point, vertex).length() >= distance - 1e-6,
+                 qPrintable(QString("(%1, %2) is nearer than the foot").arg(vertex.x()).arg(vertex.y())));
+    }
+
+    // Square: the tangent at the foot from Seamly's own cut of the spline there (de Casteljau, not the tool's code).
+    if (const auto *spline = dynamic_cast<const VSpline *>(curve.data()))
+    {
+        QPointF spl1p2, spl1p3, spl2p2, spl2p3;
+        spline->CutSpline(curve->GetLengthByPoint(result), spl1p2, spl1p3, spl2p2, spl2p3);
+        const qreal angle = QLineF(point, result).angleTo(QLineF(spl1p3, spl2p2));
+        QVERIFY2(qAbs(std::fmod(angle, 180.0) - 90) < 0.01, qPrintable(QString("at %1 deg").arg(angle)));
+    }
 }

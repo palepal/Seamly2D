@@ -1187,7 +1187,8 @@ void VPattern::ParsePointElement(VMainGraphicsScene *scene, QDomElement &domElem
                                        << VToolPointFromArcAndTangent::ToolType     /*20*/
                                        << VToolTrueDarts::ToolType                  /*21*/
                                        << VToolPointOfIntersectionCurves::ToolType  /*22*/
-                                       << AnchorPointTool::ToolType;                /*23*/
+                                       << AnchorPointTool::ToolType                 /*23*/
+                                       << VToolCurveIntersectAxis::PerpendicularToolType; /*24*/
     switch (points.indexOf(type))
     {
         case 0: //BasePointTool::ToolType
@@ -1239,6 +1240,7 @@ void VPattern::ParsePointElement(VMainGraphicsScene *scene, QDomElement &domElem
             ParseToolLineIntersectAxis(scene, domElement, parse);
             break;
         case 16: //VToolCurveIntersectAxis::ToolType
+        case 24: //VToolCurveIntersectAxis::PerpendicularToolType
             ParseToolCurveIntersectAxis(scene, domElement, parse);
             break;
         case 17: //VToolPointOfIntersectionArcs::ToolType
@@ -2130,10 +2132,13 @@ void VPattern::ParseToolCurveIntersectAxis(VMainGraphicsScene *scene, QDomElemen
         const QString angle = GetParametrString(domElement, AttrAngle, "0.0");
         QString angleFix = angle;
 
+        const bool perpendicular = GetParametrString(domElement, AttrType, "") ==
+                                   VToolCurveIntersectAxis::PerpendicularToolType;
+
         VToolCurveIntersectAxis::Create(id, name, lineType, lineWeight, lineColor, angleFix, basePointId, curveId, mx, my,
-                                        showPointName, scene, this, data, parse, Source::FromFile);
+                                        showPointName, scene, this, data, parse, Source::FromFile, perpendicular);
         //Rewrite attribute formula. Need for situation when we have wrong formula.
-        if (angleFix != angle)
+        if (not perpendicular && angleFix != angle)
         {
             SetAttribute(domElement, AttrAngle, angleFix);
             modified = true;

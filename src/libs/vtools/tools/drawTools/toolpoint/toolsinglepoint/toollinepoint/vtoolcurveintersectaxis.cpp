@@ -90,6 +90,72 @@
 template <class T> class QSharedPointer;
 
 const QString VToolCurveIntersectAxis::ToolType = QStringLiteral("curveIntersectAxis");
+const QString VToolCurveIntersectAxis::PerpendicularToolType = QStringLiteral("curvePerpendicular");
+
+namespace
+{
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief bezierPoint the point of a cubic Bezier curve at parameter t.
+QPointF bezierPoint(const QPointF *c, qreal t)
+{
+    const qreal u = 1 - t;
+    return u*u*u*c[0] + 3*u*u*t*c[1] + 3*u*t*t*c[2] + t*t*t*c[3];
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief bezierTangent the derivative of a cubic Bezier curve at parameter t.
+QPointF bezierTangent(const QPointF *c, qreal t)
+{
+    const qreal u = 1 - t;
+    return 3*u*u*(c[1] - c[0]) + 6*u*t*(c[2] - c[1]) + 3*t*t*(c[3] - c[2]);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief cubicFeet adds every foot of the perpendicular from a point onto one cubic Bezier curve: the roots of
+/// (B(t) - point) . B'(t) inside the curve, bracketed on 64 steps and bisected to machine precision.
+/// @param c the four control points.
+/// @param point the point the perpendicular is dropped from.
+/// @param feet the list the feet are added to.
+void cubicFeet(const QPointF *c, const QPointF &point, QVector<QPointF> &feet)
+{
+    auto g = [c, &point](qreal t) {return QPointF::dotProduct(bezierPoint(c, t) - point, bezierTangent(c, t));};
+    const int steps = 64;
+    qreal t0 = 0;
+    qreal g0 = g(t0);
+    for (int i = 1; i <= steps; ++i)
+    {
+        const qreal t1 = static_cast<qreal>(i) / steps;
+        const qreal g1 = g(t1);
+        if ((g0 < 0 && g1 > 0) || (g0 > 0 && g1 < 0))
+        {
+            qreal a = t0;
+            qreal b = t1;
+            qreal ga = g0;
+            for (int k = 0; k < 60; ++k)
+            {
+                const qreal m = (a + b) / 2;
+                const qreal gm = g(m);
+                if ((gm < 0) == (ga < 0))
+                {
+                    a = m;
+                    ga = gm;
+                }
+                else
+                {
+                    b = m;
+                }
+            }
+            feet.append(bezierPoint(c, (a + b) / 2));
+        }
+        else if (qFuzzyIsNull(g1) && i < steps)
+        {
+            feet.append(bezierPoint(c, t1));
+        }
+        t0 = t1;
+        g0 = g1;
+    }
+}
+} // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
 VToolCurveIntersectAxis::VToolCurveIntersectAxis(VAbstractPattern *doc, VContainer *data, const quint32 &id,
@@ -97,10 +163,11 @@ VToolCurveIntersectAxis::VToolCurveIntersectAxis(VAbstractPattern *doc, VContain
                                                  const QString &lineColor,
                                                  const QString &formulaAngle, const quint32 &basePointId,
                                                  const quint32 &curveId, const Source &typeCreation,
-                                                 QGraphicsItem *parent)
+                                                 bool perpendicular, QGraphicsItem *parent)
     : VToolLinePoint(doc, data, id, lineType, lineWeight, lineColor, QString(), basePointId, 0, parent)
     , formulaAngle(formulaAngle)
     , curveId(curveId)
+    , m_perpendicular(perpendicular)
 {
     ToolCreation(typeCreation);
 }
@@ -118,6 +185,7 @@ void VToolCurveIntersectAxis::setDialog()
     dialogTool->SetAngle(formulaAngle);
     dialogTool->SetBasePointId(basePointId);
     dialogTool->setCurveId(curveId);
+    dialogTool->setPerpendicular(m_perpendicular);
     dialogTool->SetPointName(intersectPoint->name());
 }
 
@@ -136,9 +204,11 @@ VToolCurveIntersectAxis *VToolCurveIntersectAxis::Create(QSharedPointer<DialogTo
           QString formulaAngle = dialogTool->GetAngle();
     const quint32 basePointId  = dialogTool->GetBasePointId();
     const quint32 curveId      = dialogTool->getCurveId();
+    const bool perpendicular   = dialogTool->isPerpendicular();
 
     VToolCurveIntersectAxis *point = Create(0, pointName, lineType, lineWeight, lineColor, formulaAngle, basePointId,
-                                            curveId, 5, 10, true, scene, doc, data, Document::FullParse, Source::FromGui);
+                                            curveId, 5, 10, true, scene, doc, data, Document::FullParse, Source::FromGui,
+                                            perpendicular);
     if (point != nullptr)
     {
         point->m_dialog = dialogTool;
@@ -154,30 +224,46 @@ VToolCurveIntersectAxis *VToolCurveIntersectAxis::Create(const quint32 _id, cons
                                                          quint32 curveId, qreal mx, qreal my, bool showPointName,
                                                          VMainGraphicsScene *scene, VAbstractPattern *doc,
                                                          VContainer *data,
-                                                         const Document &parse, const Source &typeCreation)
+                                                         const Document &parse, const Source &typeCreation,
+                                                         bool perpendicular)
 {
     const QSharedPointer<VPointF> basePoint = data->GeometricObject<VPointF>(basePointId);
-    const qreal angle = CheckFormula(_id, formulaAngle, data);
     const QSharedPointer<VAbstractCurve> curve = data->GeometricObject<VAbstractCurve>(curveId);
 
     QPointF intersectPoint;
-    const bool isIntersect = FindPoint(static_cast<QPointF>(*basePoint), angle, curve, &intersectPoint);
-
-    if (not isIntersect)
+    QString failure;
+    if (perpendicular)
     {
-        const QString msg = tr("<b><big>Can not create intersection point %1 from point %2</big></b><br>"
-                               "<b><big>to curve %3 with an axis angle of %4°</big></b><br><br>"
-                               "Using origin point as a place holder until pattern is corrected.")
-                               .arg(pointName)
-                               .arg(basePoint->name())
-                               .arg(curve->name())
-                               .arg(angle);
+        if (not findFoot(static_cast<QPointF>(*basePoint), curve, &intersectPoint))
+        {
+            failure = tr("<b><big>Can not create point %1: no perpendicular from point %2</big></b><br>"
+                         "<b><big>meets curve %3</big></b><br><br>"
+                         "Using origin point as a place holder until pattern is corrected.")
+                         .arg(pointName)
+                         .arg(basePoint->name())
+                         .arg(curve->name());
+        }
+    }
+    else if (const qreal angle = CheckFormula(_id, formulaAngle, data);
+             not FindPoint(static_cast<QPointF>(*basePoint), angle, curve, &intersectPoint))
+    {
+        failure = tr("<b><big>Can not create intersection point %1 from point %2</big></b><br>"
+                     "<b><big>to curve %3 with an axis angle of %4°</big></b><br><br>"
+                     "Using origin point as a place holder until pattern is corrected.")
+                     .arg(pointName)
+                     .arg(basePoint->name())
+                     .arg(curve->name())
+                     .arg(angle);
+    }
+
+    if (not failure.isEmpty())
+    {
         QMessageBox msgBox(qApp->getMainWindow());
         msgBox.setWindowTitle(tr("Intersection Point of Curve & Axis"));
         msgBox.setWindowFlags(msgBox.windowFlags() & ~Qt::WindowContextHelpButtonHint);
         msgBox.setWindowIcon(QIcon(":/toolicon/32x32/curve_intersect_axis.png"));
         msgBox.setIcon(QMessageBox::Warning);
-        msgBox.setText(msg);
+        msgBox.setText(failure);
         msgBox.setStandardButtons(QMessageBox::Ok);
         msgBox.exec();
     }
@@ -213,7 +299,8 @@ VToolCurveIntersectAxis *VToolCurveIntersectAxis::Create(const quint32 _id, cons
     {
         VDrawTool::AddRecord(id, Tool::CurveIntersectAxis, doc);
         VToolCurveIntersectAxis *point = new VToolCurveIntersectAxis(doc, data, id, lineType, lineWeight, lineColor,
-                                                                     formulaAngle, basePointId, curveId, typeCreation);
+                                                                     formulaAngle, basePointId, curveId, typeCreation,
+                                                                     perpendicular);
         scene->addItem(point);
         InitToolConnections(scene, point);
         VAbstractPattern::AddTool(id, point);
@@ -268,6 +355,67 @@ bool VToolCurveIntersectAxis::FindPoint(const QPointF &axisPoint, qreal angle,
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+/// @brief findFoot finds the foot of the perpendicular from a point onto a curve: the point of the curve where the
+/// line from the point meets it square. Where there are several, the nearest to the point. Exact on splines, spline
+/// paths and cubic Bezier curves and paths; on arcs and elliptical arcs it is found on the curve's polyline.
+/// @param point the point the perpendicular is dropped from.
+/// @param curve the curve.
+/// @param foot the foot, when one is found.
+/// @return true if a perpendicular from the point meets the curve.
+bool VToolCurveIntersectAxis::findFoot(const QPointF &point, const QSharedPointer<VAbstractCurve> &curve,
+                                       QPointF *foot)
+{
+    QVector<QPointF> feet;
+    if (const auto *bezier = dynamic_cast<const VAbstractCubicBezier *>(curve.data()))
+    {
+        const QPointF c[4] = {static_cast<QPointF>(bezier->GetP1()), static_cast<QPointF>(bezier->GetP2()),
+                              static_cast<QPointF>(bezier->GetP3()), static_cast<QPointF>(bezier->GetP4())};
+        cubicFeet(c, point, feet);
+    }
+    else if (const auto *path = dynamic_cast<const VAbstractCubicBezierPath *>(curve.data()))
+    {
+        for (qint32 i = 1; i <= path->CountSubSpl(); ++i)
+        {
+            const VSpline spline = path->GetSpline(i);
+            const QPointF c[4] = {static_cast<QPointF>(spline.GetP1()), static_cast<QPointF>(spline.GetP2()),
+                                  static_cast<QPointF>(spline.GetP3()), static_cast<QPointF>(spline.GetP4())};
+            cubicFeet(c, point, feet);
+        }
+    }
+    else
+    {
+        const QVector<QPointF> points = curve->getPoints();
+        for (qint32 i = 0; i + 1 < points.size(); ++i)
+        {
+            const QPointF d = points.at(i + 1) - points.at(i);
+            const qreal squared = QPointF::dotProduct(d, d);
+            if (squared > 0)
+            {
+                const qreal t = QPointF::dotProduct(point - points.at(i), d) / squared;
+                if (t > 0 && t < 1)
+                {
+                    feet.append(points.at(i) + t * d);
+                }
+            }
+        }
+    }
+
+    if (feet.isEmpty())
+    {
+        return false;
+    }
+    *foot = feet.first();
+    for (const QPointF &candidate : feet)
+    {
+        if (QLineF(point, candidate).length() < QLineF(point, *foot).length())
+        {
+            *foot = candidate;
+        }
+    }
+    return true;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 VFormula VToolCurveIntersectAxis::GetFormulaAngle() const
 {
     VFormula fAngle(formulaAngle, getData());
@@ -314,6 +462,14 @@ void VToolCurveIntersectAxis::setCurveId(const quint32 &value)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+/// @brief isPerpendicular whether the axis is the perpendicular from the axis point to the curve, not an angle.
+/// @return true for the foot of the perpendicular.
+bool VToolCurveIntersectAxis::isPerpendicular() const
+{
+    return m_perpendicular;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 void VToolCurveIntersectAxis::ShowVisualization(bool show)
 {
     ShowToolVisualization<VisToolCurveIntersectAxis>(show);
@@ -343,7 +499,16 @@ void VToolCurveIntersectAxis::SaveDialog(QDomElement &domElement)
     doc->SetAttribute(domElement, AttrLineType,   dialogTool->getLineType());
     doc->SetAttribute(domElement, AttrLineWeight, dialogTool->getLineWeight());
     doc->SetAttribute(domElement, AttrLineColor,  dialogTool->getLineColor());
-    doc->SetAttribute(domElement, AttrAngle,      dialogTool->GetAngle());
+    if (dialogTool->isPerpendicular())
+    {
+        doc->SetAttribute(domElement, AttrType, PerpendicularToolType);
+        domElement.removeAttribute(AttrAngle);
+    }
+    else
+    {
+        doc->SetAttribute(domElement, AttrType,  ToolType);
+        doc->SetAttribute(domElement, AttrAngle, dialogTool->GetAngle());
+    }
     doc->SetAttribute(domElement, AttrBasePoint,  QString().setNum(dialogTool->GetBasePointId()));
     doc->SetAttribute(domElement, AttrCurve,      QString().setNum(dialogTool->getCurveId()));
 }
@@ -353,8 +518,16 @@ void VToolCurveIntersectAxis::SaveOptions(QDomElement &tag, QSharedPointer<VGObj
 {
     VToolLinePoint::SaveOptions(tag, obj);
 
-    doc->SetAttribute(tag, AttrType,      ToolType);
-    doc->SetAttribute(tag, AttrAngle,     formulaAngle);
+    if (m_perpendicular)
+    {
+        doc->SetAttribute(tag, AttrType, PerpendicularToolType);
+        tag.removeAttribute(AttrAngle);
+    }
+    else
+    {
+        doc->SetAttribute(tag, AttrType,  ToolType);
+        doc->SetAttribute(tag, AttrAngle, formulaAngle);
+    }
     doc->SetAttribute(tag, AttrBasePoint, basePointId);
     doc->SetAttribute(tag, AttrCurve,     curveId);
 }
@@ -368,6 +541,7 @@ void VToolCurveIntersectAxis::ReadToolAttributes(const QDomElement &domElement)
     basePointId  = doc->GetParametrUInt(domElement,   AttrBasePoint, NULL_ID_STR);
     curveId      = doc->GetParametrUInt(domElement,   AttrCurve, NULL_ID_STR);
     formulaAngle = doc->GetParametrString(domElement, AttrAngle, "");
+    m_perpendicular = doc->GetParametrString(domElement, AttrType, ToolType) == PerpendicularToolType;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -380,6 +554,7 @@ void VToolCurveIntersectAxis::SetVisualization()
 
         visual->setObject1Id(curveId);
         visual->setAxisPointId(basePointId);
+        visual->setPerpendicular(m_perpendicular);
         visual->SetAngle(qApp->translateVariables()->FormulaToUser(formulaAngle, qApp->Settings()->getOsSeparator()));
         visual->setLineStyle(lineTypeToPenStyle(m_lineType));
         visual->setLineWeight(m_lineWeight);

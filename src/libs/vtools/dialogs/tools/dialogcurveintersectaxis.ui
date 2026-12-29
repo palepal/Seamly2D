@@ -229,6 +229,22 @@
      </property>
      <layout class="QVBoxLayout" name="verticalLayout">
       <item>
+       <widget class="QCheckBox" name="perpendicular_CheckBox">
+        <property name="font">
+         <font>
+          <pointsize>9</pointsize>
+          <bold>false</bold>
+         </font>
+        </property>
+        <property name="toolTip">
+         <string>The axis is the line from the axis point that meets the curve at a right angle. Where several do, the nearest to the axis point.</string>
+        </property>
+        <property name="text">
+         <string>Perpendicular to the curve</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <layout class="QHBoxLayout" name="horizontalLayout_9">
         <item alignment="Qt::AlignLeft">
          <widget class="QLabel" name="labelEditFormula">

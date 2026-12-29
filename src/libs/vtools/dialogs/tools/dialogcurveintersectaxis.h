@@ -95,6 +95,9 @@ public:
     quint32      getCurveId() const;
     void         setCurveId(const quint32 &value);
 
+    bool         isPerpendicular() const;
+    void         setPerpendicular(bool value);
+
     virtual void ShowDialog(bool click) override;
 
 public slots:
@@ -102,6 +105,7 @@ public slots:
     void         EvalAngle();
     void         AngleTextChanged();
     void         FXAngle();
+    void         perpendicularChanged(bool checked);
 
 protected:
     virtual void ShowVisualization() override;
