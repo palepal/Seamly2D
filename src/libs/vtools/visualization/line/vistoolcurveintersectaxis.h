@@ -74,6 +74,7 @@ public:
     QString      Angle() const;
     void         SetAngle(const QString &expression);
     void         setAxisPointId(const quint32 &value);
+    void         setPerpendicular(bool value);
 
     virtual int  type() const override {return Type;}
     enum { Type = UserType + static_cast<int>(Vis::ToolLineIntersectAxis)};
@@ -81,6 +82,7 @@ private:
     Q_DISABLE_COPY(VisToolCurveIntersectAxis)
     quint32         axisPointId;
     qreal           angle;
+    bool            m_perpendicular;
     VScaledEllipse *point;
     VScaledEllipse *basePoint;
     VScaledLine    *baseLine;

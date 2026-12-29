@@ -84,12 +84,15 @@ public:
                                            const QString &lineColor, QString &formulaAngle, quint32 basePointId,
                                            quint32 curveId, qreal mx, qreal my, bool showPointName,
                                            VMainGraphicsScene  *scene, VAbstractPattern *doc, VContainer *data,
-                                           const Document &parse, const Source &typeCreation);
+                                           const Document &parse, const Source &typeCreation,
+                                           bool perpendicular = false);
 
     static bool          FindPoint(const QPointF &point, qreal angle, const QSharedPointer<VAbstractCurve> &curve,
                                    QPointF *intersectPoint);
+    static bool          findFoot(const QPointF &point, const QSharedPointer<VAbstractCurve> &curve, QPointF *foot);
 
     static const QString ToolType;
+    static const QString PerpendicularToolType;
     virtual int          type() const override {return Type;}
     enum { Type = UserType + static_cast<int>(Tool::CurveIntersectAxis)};
 
@@ -100,6 +103,8 @@ public:
 
     quint32              getCurveId() const;
     void                 setCurveId(const quint32 &value);
+
+    bool                 isPerpendicular() const;
 
     virtual void         ShowVisualization(bool show) override;
 
@@ -116,13 +121,14 @@ private:
     Q_DISABLE_COPY(VToolCurveIntersectAxis)
     QString              formulaAngle;
     quint32              curveId;
+    bool                 m_perpendicular;
 
                          VToolCurveIntersectAxis(VAbstractPattern *doc, VContainer *data, const quint32 &id,
                                                  const QString &lineType, const QString &lineWeight,
                                                  const QString &lineColor,
                                                  const QString &formulaAngle, const quint32 &basePointId,
                                                  const quint32 &curveId, const Source &typeCreation,
-                                                 QGraphicsItem * parent = nullptr);
+                                                 bool perpendicular, QGraphicsItem * parent = nullptr);
 
     template <class Item>
     static void          InitArc(VContainer *data, qreal segLength, const VPointF *p, quint32 curveId);

@@ -49,6 +49,7 @@
 
 #include "dialogcurveintersectaxis.h"
 
+#include <QCheckBox>
 #include <QDialog>
 #include <QLineEdit>
 #include <QLineF>
@@ -125,6 +126,7 @@ DialogCurveIntersectAxis::DialogCurveIntersectAxis(const VContainer *data, const
     connect(ui->pointName_LineEdit, &QLineEdit::textChanged, this, &DialogCurveIntersectAxis::NamePointChanged);
     connect(plainTextEditFormula, &QPlainTextEdit::textChanged, this, &DialogCurveIntersectAxis::AngleTextChanged);
     connect(timerFormula, &QTimer::timeout, this, &DialogCurveIntersectAxis::EvalAngle);
+    connect(ui->perpendicular_CheckBox, &QCheckBox::toggled, this, &DialogCurveIntersectAxis::perpendicularChanged);
 
     vis = new VisToolCurveIntersectAxis(data);
 
@@ -223,6 +225,41 @@ void DialogCurveIntersectAxis::setCurveId(const quint32 &value)
     VisToolCurveIntersectAxis *line = qobject_cast<VisToolCurveIntersectAxis *>(vis);
     SCASSERT(line != nullptr)
     line->setObject1Id(value);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief isPerpendicular whether the axis is the perpendicular from the axis point to the curve.
+/// @return true when the angle is not used.
+bool DialogCurveIntersectAxis::isPerpendicular() const
+{
+    return ui->perpendicular_CheckBox->isChecked();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief setPerpendicular makes the axis the perpendicular from the axis point to the curve, or the angle.
+/// @param value true for the perpendicular.
+void DialogCurveIntersectAxis::setPerpendicular(bool value)
+{
+    ui->perpendicular_CheckBox->setChecked(value);
+    perpendicularChanged(value);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief perpendicularChanged turns the angle off while the axis is the perpendicular to the curve.
+/// @param checked true for the perpendicular.
+void DialogCurveIntersectAxis::perpendicularChanged(bool checked)
+{
+    ui->labelEditFormula->setEnabled(not checked);
+    ui->labelResultCalculation->setEnabled(not checked);
+    ui->plainTextEditFormula->setEnabled(not checked);
+    ui->exprAngle_ToolButton->setEnabled(not checked);
+
+    VisToolCurveIntersectAxis *line = qobject_cast<VisToolCurveIntersectAxis *>(vis);
+    SCASSERT(line != nullptr)
+    line->setPerpendicular(checked);
+    line->RefreshGeometry();
+
+    EvalAngle();
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -328,6 +365,12 @@ void DialogCurveIntersectAxis::ChosenObject(quint32 id, const SceneObject &type)
 //---------------------------------------------------------------------------------------------------------------------
 void DialogCurveIntersectAxis::EvalAngle()
 {
+    if (isPerpendicular())
+    {
+        flagError = true;
+        CheckState();
+        return;
+    }
     Eval(ui->plainTextEditFormula->toPlainText(), flagError, ui->labelResultCalculation, degreeSymbol, false);
 }
 
@@ -371,6 +414,7 @@ void DialogCurveIntersectAxis::SaveData()
     line->setObject1Id(getCurveId());
     line->setAxisPointId(GetBasePointId());
     line->SetAngle(formulaAngle);
+    line->setPerpendicular(isPerpendicular());
     line->setLineStyle(lineTypeToPenStyle(getLineType()));
     line->setLineWeight(getLineWeight());
     line->RefreshGeometry();

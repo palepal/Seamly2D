@@ -71,8 +71,8 @@
 
 //---------------------------------------------------------------------------------------------------------------------
 VisToolCurveIntersectAxis::VisToolCurveIntersectAxis(const VContainer *data, QGraphicsItem *parent)
-    : VisLine(data, parent), axisPointId(NULL_ID), angle(-1), point(nullptr), basePoint(nullptr), baseLine(nullptr),
-      axisLine(nullptr), visCurve(nullptr)
+    : VisLine(data, parent), axisPointId(NULL_ID), angle(-1), m_perpendicular(false), point(nullptr),
+      basePoint(nullptr), baseLine(nullptr), axisLine(nullptr), visCurve(nullptr)
 {
     this->mainColor = Qt::red;
 
@@ -92,7 +92,20 @@ void VisToolCurveIntersectAxis::RefreshGeometry()
         DrawPath(visCurve, curve->GetPath(), curve->DirectionArrows(), supportColor, Qt::SolidLine,
                  lineWeight,  Qt::RoundCap);
 
-        if (axisPointId > NULL_ID)
+        if (axisPointId > NULL_ID && m_perpendicular)
+        {
+            const QSharedPointer<VPointF> first = Visualization::data->GeometricObject<VPointF>(axisPointId);
+            DrawPoint(basePoint, static_cast<QPointF>(*first), mainColor);
+            axisLine->setVisible(false);
+
+            QPointF foot;
+            if (VToolCurveIntersectAxis::findFoot(static_cast<QPointF>(*first), curve, &foot))
+            {
+                DrawLine(this, QLineF(static_cast<QPointF>(*first), foot), mainColor, lineWeight, lineStyle);
+                DrawPoint(point, foot, mainColor);
+            }
+        }
+        else if (axisPointId > NULL_ID)
         {
             QLineF axis;
             const QSharedPointer<VPointF> first = Visualization::data->GeometricObject<VPointF>(axisPointId);
@@ -141,4 +154,12 @@ void VisToolCurveIntersectAxis::SetAngle(const QString &expression)
 void VisToolCurveIntersectAxis::setAxisPointId(const quint32 &value)
 {
     axisPointId = value;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/// @brief setPerpendicular draws the perpendicular from the axis point to the curve instead of the axis at an angle.
+/// @param value true for the perpendicular.
+void VisToolCurveIntersectAxis::setPerpendicular(bool value)
+{
+    m_perpendicular = value;
 }

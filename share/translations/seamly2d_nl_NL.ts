@@ -1146,6 +1146,14 @@ p, li { white-space: pre-wrap; }
         <source>Name:</source>
         <translation>Naam:</translation>
     </message>
+    <message>
+        <source>Perpendicular to the curve</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The axis is the line from the axis point that meets the curve at a right angle. Where several do, the nearest to the axis point.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DialogCutArc</name>
@@ -13578,6 +13586,10 @@ load in SeamlyME as usual.
     <message>
         <source>Intersection Point of Curve &amp; Axis</source>
         <translation>Snijpunt van Kromme en As</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;&lt;big&gt;Can not create point %1: no perpendicular from point %2&lt;/big&gt;&lt;/b&gt;&lt;br&gt;&lt;b&gt;&lt;big&gt;meets curve %3&lt;/big&gt;&lt;/b&gt;&lt;br&gt;&lt;br&gt;Using origin point as a place holder until pattern is corrected.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

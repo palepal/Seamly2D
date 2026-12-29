@@ -75,6 +75,9 @@ private slots:
 
     void TestShoulderPoint_data();
     void TestShoulderPoint();
+
+    void TestCurvePerpendicular_data();
+    void TestCurvePerpendicular();
 };
 
 #endif // TST_FINDPOINT_H
